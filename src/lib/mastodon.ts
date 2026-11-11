@@ -2,6 +2,9 @@ import type { API } from 'tsl-mastodon-api';
 
 import { config } from './config.ts';
 
+const maxMastodonRetries = 3;
+const initialMastodonRetryDelay = 1000;
+
 export interface MastodonVideoMetadata {
   width: number;
   height: number;
@@ -30,6 +33,58 @@ export interface MastodonPostData {
   linkCard?: MastodonLinkCard;
 }
 
+function isRetryableMastodonFailure(failure: unknown): boolean {
+  if (failure instanceof Error) {
+    return true;
+  }
+
+  if (
+    typeof failure !== 'object' ||
+    failure === null ||
+    !('status' in failure) ||
+    typeof failure.status !== 'number'
+  ) {
+    return false;
+  }
+
+  if (failure.status === 429 || failure.status >= 500) {
+    return true;
+  }
+
+  return (
+    'error' in failure &&
+    Boolean(failure.error) &&
+    (!('response' in failure) ||
+      failure.response == null ||
+      failure.status < 400)
+  );
+}
+
+async function retryMastodonRequest<T>(request: () => Promise<T>): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const result = await request();
+      if (
+        !isRetryableMastodonFailure(result) ||
+        attempt === maxMastodonRetries
+      ) {
+        return result;
+      }
+    } catch (error) {
+      if (
+        !isRetryableMastodonFailure(error) ||
+        attempt === maxMastodonRetries
+      ) {
+        throw error;
+      }
+    }
+
+    await new Promise((resolve) =>
+      setTimeout(resolve, initialMastodonRetryDelay * 2 ** attempt),
+    );
+  }
+}
+
 const postTextReplacements = (
   account: string,
 ): { pattern: RegExp; replacement: string }[] => [
@@ -55,9 +110,11 @@ export async function getMastodonPosts(
   mastodonApi: API,
   account: string,
 ): Promise<MastodonPostData[]> {
-  const accountLookupResponse = await mastodonApi.get('accounts/lookup', {
-    acct: account,
-  });
+  const accountLookupResponse = await retryMastodonRequest(() =>
+    mastodonApi.get('accounts/lookup', {
+      acct: account,
+    }),
+  );
   if (accountLookupResponse.error || accountLookupResponse.status !== 200) {
     throw new Error(`Failed to look up Mastodon account "${account}"`, {
       cause: accountLookupResponse.error,
@@ -69,12 +126,11 @@ export async function getMastodonPosts(
     throw new Error(`Mastodon lookup returned no account ID for "${account}"`);
   }
 
-  const mastodonStatusesResponse = await mastodonApi.getStatuses(
-    mastodonAccount.id,
-    {
+  const mastodonStatusesResponse = await retryMastodonRequest(() =>
+    mastodonApi.getStatuses(mastodonAccount.id, {
       limit: config.postLimit,
       ...(config.lastMastodonId ? { since_id: config.lastMastodonId } : {}),
-    },
+    }),
   );
 
   const statuses = mastodonStatusesResponse.json;

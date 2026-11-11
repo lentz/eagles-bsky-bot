@@ -40,6 +40,31 @@ test('returns normalized Mastodon post data', async () => {
   });
 });
 
+test('retries transient account lookup and status request failures', async () => {
+  let lookupAttempts = 0;
+  let statusAttempts = 0;
+  const mastodonApi = {
+    get: async () => {
+      lookupAttempts++;
+      return lookupAttempts === 1
+        ? { status: 503, json: {} }
+        : { status: 200, json: { id: 'mock-account-id' } };
+    },
+    getStatuses: async () => {
+      statusAttempts++;
+      if (statusAttempts === 1) {
+        throw { status: 503 };
+      }
+      return { json: [] };
+    },
+  };
+
+  await getMastodonPosts(mastodonApi, config.mastodonHandle);
+
+  assert.equal(lookupAttempts, 2);
+  assert.equal(statusAttempts, 2);
+});
+
 test('excludes reblogs and statuses with no content', async () => {
   const posts = await getMastodonPosts(
     mockMastodon([
