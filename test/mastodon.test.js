@@ -114,8 +114,38 @@ test('applies Mastodon post text and card URL replacements', async () => {
 
   assert.equal(
     mastodonPost.text,
-    '@eagles-bot.bsky.social& https://sports.test/story\n\nSecond\nline',
+    '@eagles-bot.bsky.social&\n\nSecond\nline',
   );
+});
+
+test('removes a link-card URL reconstructed from Mastodon hidden link spans', async () => {
+  const cardUrl =
+    'https://www.inquirer.com/eagles/jordan-davis-trade-jaguars-first-round-2027-pick-20261109.html?utm_source=t.co&utm_campaign=edit_social_share_twitter_traffic&utm_medium=social&utm_content=&utm_term=&int_promo=';
+  const [mastodonPost] = await getMastodonPosts(
+    mockMastodon([
+      {
+        id: 'mastodon-hidden-link',
+        content:
+          '<p><a href="https://twitter.com/hashtag/Eagles">#<span>Eagles</span></a> trade defensive tackle Jordan Davis to Jaguars for haul including 2027 first-round draft pick. <span class="h-card"><a href="https://twitter.com/Jeff_Neiburg">@<span>Jeff_Neiburg@twitter.com</span></a></span>: <a href="https://www.inquirer.com/eagles/jordan-davis-trade-jaguars-first-round-2027-pick-20261109.html?utm_source=t.co&amp;utm_campaign=edit_social_share_twitter_traffic&amp;utm_medium=social&amp;utm_content=&amp;utm_term=&amp;int_promo="><span class="invisible">https://www.</span><span class="ellipsis">inquirer.com/eagles/jordan-dav</span><span class="invisible">is-trade-jaguars-first-round-2027-pick-20261109.html?utm_source=t.co&amp;utm_campaign=edit_social_share_twitter_traffic&amp;utm_medium=social&amp;utm_content=&amp;utm_term=&amp;int_promo=</span></a></p>',
+        media_attachments: [],
+        card: {
+          type: 'link',
+          url: cardUrl,
+          title: 'Eagles trade Jordan Davis',
+          description: 'Jordan Davis was traded.',
+        },
+      },
+    ]),
+    config.mastodonHandle,
+  );
+
+  assert.equal(
+    mastodonPost.text,
+    '#Eagles trade defensive tackle Jordan Davis to Jaguars for haul including 2027 first-round draft pick. @Jeff_Neiburg:',
+  );
+  assert.equal(mastodonPost.text.length <= 300, true);
+  assert.equal(mastodonPost.text.includes(cardUrl), false);
+  assert.equal(mastodonPost.linkCard?.url, cardUrl);
 });
 
 test('returns media, video, and link-card metadata as structured fields', async () => {

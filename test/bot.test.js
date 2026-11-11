@@ -300,6 +300,33 @@ test('splits long Mastodon posts into Bluesky thread records with reply referenc
   });
 });
 
+test('adds a link-card embed only to the root of a long-post thread', async () => {
+  const mastodon = mockMastodon([
+    {
+      id: 'long-post-with-card',
+      content: `<p>${Array(100).fill('Eagles').join(' ')}</p>`,
+      media_attachments: [],
+      card: {
+        type: 'link',
+        url: 'https://sports.test/story',
+        title: 'Game recap',
+        description: 'A short description',
+        image: 'https://media.test/card.png',
+      },
+    },
+  ]);
+  const { calls, agent } = createBot();
+
+  await withMockFetch(mockFetch(), async () => {
+    await Bot.run(agent, mastodon);
+  });
+
+  assert.equal(calls.posts.length, 3);
+  assert.equal(calls.posts[0].embed.$type, 'app.bsky.embed.external');
+  assert.equal('embed' in calls.posts[1], false);
+  assert.equal('embed' in calls.posts[2], false);
+});
+
 test('links a Mastodon reply to its mirrored parent post', async () => {
   const mastodon = mockMastodon([
     {

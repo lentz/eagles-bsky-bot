@@ -405,7 +405,7 @@ export default class Bot {
           const response = await bot.post(
             isReply,
             mediaAttachments,
-            mastodonPost.linkCard,
+            threadPostIndex === 0 ? mastodonPost.linkCard : undefined,
             postText,
             isReply ? undefined : replyTo,
           );

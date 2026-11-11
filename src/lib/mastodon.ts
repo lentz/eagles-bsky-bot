@@ -185,6 +185,10 @@ export async function getMastodonPosts(
         /\S*(\.com|\.ca|\.org|\.net)\S*(…|\.\.\.)/g,
         status.card.url,
       );
+      postText = postText
+        .replaceAll(status.card.url, '')
+        .replace(/[ \t]+(?=\n|$)/g, '')
+        .trim();
 
       linkCard = {
         url: status.card.url,
