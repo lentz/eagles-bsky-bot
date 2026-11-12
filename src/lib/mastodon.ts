@@ -1,3 +1,5 @@
+import { setTimeout } from 'node:timers/promises';
+
 import type { API } from 'tsl-mastodon-api';
 
 import { config } from './config.ts';
@@ -33,55 +35,23 @@ export interface MastodonPostData {
   linkCard?: MastodonLinkCard;
 }
 
-function isRetryableMastodonFailure(failure: unknown): boolean {
-  if (failure instanceof Error) {
-    return true;
-  }
-
-  if (
-    typeof failure !== 'object' ||
-    failure === null ||
-    !('status' in failure) ||
-    typeof failure.status !== 'number'
-  ) {
-    return false;
-  }
-
-  if (failure.status === 429 || failure.status >= 500) {
-    return true;
-  }
-
-  return (
-    'error' in failure &&
-    Boolean(failure.error) &&
-    (!('response' in failure) ||
-      failure.response == null ||
-      failure.status < 400)
-  );
-}
-
-async function retryMastodonRequest<T>(request: () => Promise<T>): Promise<T> {
+async function retryMastodonRequest(
+  request: () => Promise<API.Result>,
+): Promise<API.Result> {
   for (let attempt = 0; ; attempt++) {
     try {
       const result = await request();
-      if (
-        !isRetryableMastodonFailure(result) ||
-        attempt === maxMastodonRetries
-      ) {
-        return result;
+      if (result.status >= 400 || result.error) {
+        throw new Error('Mastodon request failed', { cause: result });
       }
+      return result;
     } catch (error) {
-      if (
-        !isRetryableMastodonFailure(error) ||
-        attempt === maxMastodonRetries
-      ) {
+      if (attempt === maxMastodonRetries) {
         throw error;
       }
     }
 
-    await new Promise((resolve) =>
-      setTimeout(resolve, initialMastodonRetryDelay * 2 ** attempt),
-    );
+    await setTimeout(initialMastodonRetryDelay * 2 ** attempt);
   }
 }
 
