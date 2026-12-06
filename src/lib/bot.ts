@@ -3,6 +3,9 @@ import type {
   $Typed,
   AppBskyEmbedExternal,
   AppBskyEmbedImages,
+  AppBskyEmbedRecord,
+  AppBskyEmbedRecordWithMedia,
+  AppBskyEmbedVideo,
   AppBskyFeedPost,
 } from '@atproto/api';
 import { type AtpAgent, RichText } from '@atproto/api';
@@ -24,6 +27,29 @@ interface PostReference {
 interface MirroredPostReference {
   post: PostReference;
   root: PostReference;
+  quote: PostReference;
+}
+
+type QuoteMediaEmbed =
+  | $Typed<AppBskyEmbedImages.Main>
+  | $Typed<AppBskyEmbedExternal.Main>
+  | $Typed<AppBskyEmbedVideo.Main>;
+
+function createQuoteEmbed(
+  quotedPost: PostReference,
+  media?: QuoteMediaEmbed,
+): $Typed<AppBskyEmbedRecord.Main> | $Typed<AppBskyEmbedRecordWithMedia.Main> {
+  const record: $Typed<AppBskyEmbedRecord.Main> = {
+    $type: 'app.bsky.embed.record',
+    record: { uri: quotedPost.uri, cid: quotedPost.cid },
+  };
+  return media
+    ? {
+        $type: 'app.bsky.embed.recordWithMedia',
+        record,
+        media,
+      }
+    : record;
 }
 
 async function fetchBuffer(mediaUrl: string): Promise<Buffer> {
@@ -64,6 +90,7 @@ export default class Bot {
       | (Partial<AppBskyFeedPost.Record> &
           Omit<AppBskyFeedPost.Record, 'createdAt'>),
     reply?: AppBskyFeedPost.ReplyRef,
+    quotedPost?: PostReference,
   ): Promise<PostReference | undefined> {
     if (typeof postText !== 'string') {
       return undefined;
@@ -82,18 +109,19 @@ export default class Bot {
 
     console.log('Video uploaded, posting...');
 
+    const videoEmbed: $Typed<AppBskyEmbedVideo.Main> = {
+      $type: 'app.bsky.embed.video',
+      video: videoUploadResponse.data.blob,
+      aspectRatio: {
+        width: videoMetadata.width,
+        height: videoMetadata.height,
+      },
+    };
     return this.blueskyAgent.post({
       text: postText,
       langs: ['en'],
       ...(reply ? { reply } : {}),
-      embed: {
-        $type: 'app.bsky.embed.video',
-        video: videoUploadResponse.data.blob,
-        aspectRatio: {
-          width: videoMetadata.width,
-          height: videoMetadata.height,
-        },
-      },
+      embed: quotedPost ? createQuoteEmbed(quotedPost, videoEmbed) : videoEmbed,
     });
   }
 
@@ -115,6 +143,7 @@ export default class Bot {
       | (Partial<AppBskyFeedPost.Record> &
           Omit<AppBskyFeedPost.Record, 'createdAt'>),
     replyTo?: AppBskyFeedPost.ReplyRef,
+    quotedPost?: PostReference,
   ) {
     if (!isReply) {
       this.rootUri = replyTo?.root.uri ?? '';
@@ -174,6 +203,7 @@ export default class Bot {
         firstAttachment.video,
         postText,
         reply,
+        quotedPost,
       );
       if (response) {
         this.rememberPost(response);
@@ -258,6 +288,11 @@ export default class Bot {
         }
       }
 
+      const mediaEmbed = imageEmbed ?? linkCardEmbed;
+      const postEmbed = quotedPost
+        ? createQuoteEmbed(quotedPost, mediaEmbed)
+        : mediaEmbed;
+
       if (typeof postText === 'string') {
         const richText = new RichText({ text: postText });
         await richText.detectFacets(this.blueskyAgent);
@@ -270,7 +305,7 @@ export default class Bot {
               text: richText.text,
               facets: richText.facets,
               reply,
-              embed: imageEmbed,
+              ...(postEmbed ? { embed: postEmbed } : {}),
             };
           } else if (linkCard) {
             console.log('Posting reply with card');
@@ -278,7 +313,7 @@ export default class Bot {
               text: richText.text,
               facets: richText.facets,
               reply,
-              embed: linkCardEmbed,
+              ...(postEmbed ? { embed: postEmbed } : {}),
             };
           } else {
             console.log('Posting reply text');
@@ -286,6 +321,7 @@ export default class Bot {
               text: richText.text,
               facets: richText.facets,
               reply,
+              ...(postEmbed ? { embed: postEmbed } : {}),
             };
           }
         } else {
@@ -294,20 +330,21 @@ export default class Bot {
             postRecord = {
               text: richText.text,
               facets: richText.facets,
-              embed: imageEmbed,
+              ...(postEmbed ? { embed: postEmbed } : {}),
             };
           } else if (linkCard) {
             console.log('Posting card');
             postRecord = {
               text: richText.text,
               facets: richText.facets,
-              embed: linkCardEmbed,
+              ...(postEmbed ? { embed: postEmbed } : {}),
             };
           } else {
             console.log('Posting text');
             postRecord = {
               text: richText.text,
               facets: richText.facets,
+              ...(postEmbed ? { embed: postEmbed } : {}),
             };
           }
         }
@@ -360,6 +397,9 @@ export default class Bot {
       const replyTo = sourceParent
         ? { root: sourceParent.root, parent: sourceParent.post }
         : undefined;
+      const quotedPost = mastodonPost.quotedPostId
+        ? mirroredPosts.get(mastodonPost.quotedPostId)?.quote
+        : undefined;
 
       let mediaAttachments = mastodonPost.mediaAttachments;
       console.log(
@@ -377,10 +417,12 @@ export default class Bot {
           mastodonPost.linkCard,
           mastodonPost.text,
           replyTo,
+          quotedPost,
         );
         mirroredPosts.set(mastodonPost.postId, {
           post: response,
           root: replyTo?.root ?? response,
+          quote: response,
         });
       } else {
         const words = mastodonPost.text.split(' ');
@@ -408,6 +450,7 @@ export default class Bot {
             threadPostIndex === 0 ? mastodonPost.linkCard : undefined,
             postText,
             isReply ? undefined : replyTo,
+            threadPostIndex === 0 ? quotedPost : undefined,
           );
           firstPost ??= response;
           lastPost = response;
@@ -420,6 +463,7 @@ export default class Bot {
           mirroredPosts.set(mastodonPost.postId, {
             post: lastPost,
             root: replyTo?.root ?? firstPost,
+            quote: firstPost,
           });
         }
       }

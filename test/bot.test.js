@@ -357,6 +357,58 @@ test('links a Mastodon reply to its mirrored parent post', async () => {
   });
 });
 
+test('links a quote to its post when both are mirrored in the same batch', async () => {
+  const mastodon = mockMastodon([
+    {
+      id: 'mastodon-quote',
+      content: '<p>Commentary on the original post</p>',
+      media_attachments: [
+        {
+          type: 'image',
+          url: 'https://media.test/quote.png',
+          description: 'Quote post image',
+        },
+      ],
+      quote: {
+        state: 'accepted',
+        quoted_status: { id: 'mastodon-original' },
+      },
+    },
+    {
+      id: 'mastodon-original',
+      content: '<p>Original post</p>',
+      media_attachments: [],
+    },
+  ]);
+  const { calls, agent } = createBot();
+
+  await withMockFetch(mockFetch(), async () => {
+    await Bot.run(agent, mastodon);
+  });
+
+  assert.equal(calls.posts.length, 2);
+  assert.equal(calls.posts[0].text, 'Original post');
+  assert.deepEqual(calls.posts[1].embed, {
+    $type: 'app.bsky.embed.recordWithMedia',
+    record: {
+      $type: 'app.bsky.embed.record',
+      record: {
+        uri: 'at://did:plc:bot/post-1',
+        cid: 'posted-cid-1',
+      },
+    },
+    media: {
+      $type: 'app.bsky.embed.images',
+      images: [
+        {
+          image: calls.uploads[0].blob,
+          alt: 'Quote post image',
+        },
+      ],
+    },
+  });
+});
+
 test('writes the last mirrored Mastodon ID to the GitHub step output', async () => {
   const outputDirectory = await mkdtemp(join(tmpdir(), 'eagles-bsky-bot-'));
   const outputPath = join(outputDirectory, 'github-output');

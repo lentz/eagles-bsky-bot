@@ -40,6 +40,56 @@ test('returns normalized Mastodon post data', async () => {
   });
 });
 
+test('reads accepted quote IDs from full and shallow quote objects', async () => {
+  const posts = await getMastodonPosts(
+    mockMastodon([
+      {
+        id: 'mastodon-full-quote',
+        content: '<p>Full quote</p>',
+        media_attachments: [],
+        quote: {
+          state: 'accepted',
+          quoted_status: { id: 'quoted-full-status' },
+        },
+      },
+      {
+        id: 'mastodon-shallow-quote',
+        content: '<p>Shallow quote</p>',
+        media_attachments: [],
+        quote: {
+          state: 'accepted',
+          quoted_status_id: 'quoted-shallow-status',
+        },
+      },
+      {
+        id: 'mastodon-hidden-quote',
+        content: '<p>Hidden quote</p>',
+        media_attachments: [],
+        quote: {
+          state: 'blocked_account',
+          quoted_status_id: 'quoted-hidden-status',
+        },
+      },
+    ]),
+    config.mastodonHandle,
+  );
+
+  assert.deepEqual(
+    posts.map(({ postId, quotedPostId }) => ({ postId, quotedPostId })),
+    [
+      {
+        postId: 'mastodon-full-quote',
+        quotedPostId: 'quoted-full-status',
+      },
+      {
+        postId: 'mastodon-shallow-quote',
+        quotedPostId: 'quoted-shallow-status',
+      },
+      { postId: 'mastodon-hidden-quote', quotedPostId: undefined },
+    ],
+  );
+});
+
 test('retries transient account lookup and status request failures', async () => {
   let lookupAttempts = 0;
   let statusAttempts = 0;

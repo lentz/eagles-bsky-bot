@@ -1,6 +1,6 @@
 import { setTimeout } from 'node:timers/promises';
 
-import type { API } from 'tsl-mastodon-api';
+import type { API, JSON as MastodonJSON } from 'tsl-mastodon-api';
 
 import { config } from './config.ts';
 
@@ -30,9 +30,29 @@ export interface MastodonLinkCard {
 export interface MastodonPostData {
   postId: string;
   inReplyToId?: string;
+  quotedPostId?: string;
   text: string;
   mediaAttachments: MastodonMediaAttachment[];
   linkCard?: MastodonLinkCard;
+}
+
+interface MastodonQuote {
+  state: string;
+  quoted_status?: { id: string } | null;
+  quoted_status_id?: string | null;
+}
+
+type MastodonStatus = MastodonJSON.Status & {
+  quote?: MastodonQuote | null;
+};
+
+function getQuotedPostId(status: MastodonStatus): string | undefined {
+  const quote = status.quote;
+  if (quote?.state !== 'accepted') {
+    return undefined;
+  }
+
+  return quote.quoted_status?.id ?? quote.quoted_status_id ?? undefined;
 }
 
 async function retryMastodonRequest(
@@ -103,7 +123,7 @@ export async function getMastodonPosts(
     }),
   );
 
-  const statuses = mastodonStatusesResponse.json;
+  const statuses = mastodonStatusesResponse.json as MastodonStatus[];
 
   const posts: MastodonPostData[] = [];
   for (const status of statuses) {
@@ -170,9 +190,11 @@ export async function getMastodonPosts(
       };
     }
 
+    const quotedPostId = getQuotedPostId(status);
     posts.push({
       postId: status.id,
       ...(status.in_reply_to_id ? { inReplyToId: status.in_reply_to_id } : {}),
+      ...(quotedPostId ? { quotedPostId } : {}),
       text: postText,
       mediaAttachments,
       ...(linkCard ? { linkCard } : {}),
