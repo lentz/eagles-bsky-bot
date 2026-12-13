@@ -5,7 +5,7 @@
 
 ## Configuration
 
-For local development, copy `.env.example` to `.env` and set the values. The app loads `.env` if it exists; environment
+For local development, copy `.example.env` to `.env` and set the values. The app loads `.env` if it exists; environment
 variables already set in the shell take precedence. Do not commit `.env`.
 
 | Variable | Required | Default | Description |
