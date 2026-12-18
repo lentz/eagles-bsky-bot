@@ -45,7 +45,8 @@ test('reads accepted quote IDs from full and shallow quote objects', async () =>
     mockMastodon([
       {
         id: 'mastodon-full-quote',
-        content: '<p>Full quote</p>',
+        content:
+          '<p>Full quote</p><p>re: <a href="https://mastodon.test/@user/123">https://mastodon.test/@user/123</a></p>',
         media_attachments: [],
         quote: {
           state: 'accepted',
@@ -74,6 +75,7 @@ test('reads accepted quote IDs from full and shallow quote objects', async () =>
     config.mastodonHandle,
   );
 
+  assert.equal(posts[0].text, 'Full quote');
   assert.deepEqual(
     posts.map(({ postId, quotedPostId }) => ({ postId, quotedPostId })),
     [
@@ -87,6 +89,32 @@ test('reads accepted quote IDs from full and shallow quote objects', async () =>
       },
       { postId: 'mastodon-hidden-quote', quotedPostId: undefined },
     ],
+  );
+});
+
+test('removes the generated quote link from status 117792624271831677', async () => {
+  const [mastodonPost] = await getMastodonPosts(
+    mockMastodon([
+      {
+        id: '117792624271831677',
+        account: { acct: 'Jeff_McLane@sportsbots.xyz' },
+        content:
+          '<p class="quote-inline">RE: <a href="https://sportsbots.xyz/users/Jeff_McLane/statuses/2132960333161750599" rel="nofollow noopener" translate="no" target="_blank"><span class="invisible">https://</span><span class="ellipsis">sportsbots.xyz/users/Jeff_McLa</span><span class="invisible">ne/statuses/2132960333161750599</span></a></p><p>Jonathan Greenard\'s season by the numbers:</p><p>10 games, 12 tackles, 2 sacks, 3 TFLs, 5 QHs, 2 FFs, 12.4% pressure rate.</p><p>Jalyx Hunt\'s:</p><p>12 games, 26 tackles, 0 sacks, 2 TFLs, 8 QHs, 2 PDs, 14.6% pressure rate. <a href="https://twitter.com/hashtag/Eagles" class="mention hashtag" rel="nofollow noopener" target="_blank">#<span>Eagles</span></a></p>',
+        media_attachments: [],
+        quote: {
+          state: 'accepted',
+          quoted_status: { id: '117792607734230587' },
+        },
+      },
+    ]),
+    config.mastodonHandle,
+  );
+
+  assert.equal(mastodonPost.postId, '117792624271831677');
+  assert.equal(mastodonPost.quotedPostId, '117792607734230587');
+  assert.equal(
+    mastodonPost.text,
+    "Jonathan Greenard's season by the numbers:\n\n10 games, 12 tackles, 2 sacks, 3 TFLs, 5 QHs, 2 FFs, 12.4% pressure rate.\n\nJalyx Hunt's:\n\n12 games, 26 tackles, 0 sacks, 2 TFLs, 8 QHs, 2 PDs, 14.6% pressure rate. #Eagles",
   );
 });
 

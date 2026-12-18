@@ -163,6 +163,13 @@ export async function getMastodonPosts(
       });
 
     let postText = status.content;
+    const quotedPostId = getQuotedPostId(status);
+    if (quotedPostId) {
+      postText = postText.replace(
+        /(?:<p\b[^>]*>\s*)?re:\s*<a\b[^>]*>[\s\S]*?<\/a>(?:\s*<\/p>)?/gi,
+        '',
+      );
+    }
 
     const replacements = postTextReplacements(account);
     for (const { pattern, replacement } of replacements) {
@@ -190,7 +197,6 @@ export async function getMastodonPosts(
       };
     }
 
-    const quotedPostId = getQuotedPostId(status);
     posts.push({
       postId: status.id,
       ...(status.in_reply_to_id ? { inReplyToId: status.in_reply_to_id } : {}),
